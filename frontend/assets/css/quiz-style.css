@@ -1,0 +1,312 @@
+/* --- Global Quiz Wrapper --- */
+.qm-quiz-wrapper {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen,
+    Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  max-width: 800px;
+  margin: 20px auto;
+  background: #f7f9fc; /* Light blue-gray background */
+  border: 1px solid #e0e6ed;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+}
+
+.qm-loading,
+.qm-error {
+  text-align: center;
+  font-size: 1.1em;
+  padding: 40px;
+  color: #555;
+}
+.qm-error {
+  color: #d9534f;
+}
+
+/* --- 1. Start Screen --- */
+#qm-start-screen {
+  padding: 30px 40px;
+  text-align: center;
+}
+.qm-quiz-name {
+  font-size: 1.8em;
+  font-weight: 700;
+  color: #2c3e50;
+  margin-top: 0;
+  margin-bottom: 15px;
+}
+#qm-start-screen p {
+  font-size: 1.1em;
+  color: #555;
+  margin-bottom: 25px;
+}
+.qm-guidelines {
+  list-style: none;
+  padding: 0;
+  margin: 0 auto 30px auto;
+  text-align: left;
+  max-width: 450px;
+  font-size: 0.95em;
+  color: #4a5568;
+}
+.qm-guidelines li {
+  padding: 10px 10px 10px 35px;
+  position: relative;
+  border-bottom: 1px solid #edf2f7;
+}
+.qm-guidelines li:last-child {
+  border-bottom: none;
+}
+.qm-guidelines li::before {
+  content: '✓'; /* Checkmark icon */
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  color: #3b82f6; /* Blue */
+  font-weight: 700;
+  font-size: 1.1em;
+}
+.qm-start-button {
+  width: 100%;
+  max-width: 300px;
+  padding: 15px 20px;
+  font-size: 1.1em;
+  font-weight: 600;
+  background-color: #3b82f6; /* Blue */
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 4px 6px rgba(59, 130, 246, 0.2);
+}
+.qm-start-button:hover {
+  background-color: #2563eb;
+  box-shadow: 0 7px 14px rgba(59, 130, 246, 0.25);
+  transform: translateY(-1px);
+}
+
+/* --- 2. Main Quiz View --- */
+#qm-quiz-main {
+  background: #ffffff;
+}
+
+/* --- Header & Timer --- */
+.qm-quiz-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 15px 25px;
+  border-bottom: 1px solid #e0e6ed;
+  background: #fff;
+  position: sticky;
+  top: 0; /* Make it sticky */
+  z-index: 10;
+}
+.qm-quiz-title {
+  font-size: 1.2em;
+  font-weight: 600;
+  color: #2c3e50;
+  display: none; /* Hide title, it's on the start screen */
+}
+.qm-quiz-timer {
+  font-size: 1.1em;
+  font-weight: 600;
+  color: #3b82f6; /* Blue */
+  background: #edf2ff;
+  padding: 8px 12px;
+  border-radius: 20px;
+  display: none; /* Hidden by default */
+  align-items: center;
+  gap: 8px;
+}
+.qm-quiz-timer.visible {
+  display: flex;
+}
+.qm-quiz-timer.low-time {
+  color: #d9534f;
+  background: #fdf7f7;
+  animation: pulse 1s infinite;
+}
+@keyframes pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+
+/* --- Question Card --- */
+#qm-question-wrapper {
+  padding: 25px 15px; /* Add padding for mobile */
+}
+.qm-question-card {
+  background: #fff;
+  border: none;
+  border-radius: 8px;
+  margin: 0;
+  animation: fadeIn 0.3s ease-out;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.qm-question-header {
+  font-size: 0.9em;
+  font-weight: 500;
+  color: #718096;
+  padding: 0 10px 15px 10px;
+}
+.qm-question-text {
+  font-size: 1.1em; /* Reduced font size */
+  font-weight: 500;
+  color: #2c3e50;
+  line-height: 1.6;
+  padding: 0 10px;
+  margin-bottom: 25px;
+}
+.qm-question-body {
+  padding: 0 10px;
+}
+
+/* --- Answer Fields (Blue Theme) --- */
+.qm-option-label {
+  display: flex;
+  align-items: flex-start; /* Align top for long text */
+  gap: 12px;
+  background: #fff;
+  padding: 15px;
+  border: 2px solid #e0e6ed;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.qm-option-label:hover {
+  background: #f7f9fc;
+  border-color: #3b82f6;
+}
+.qm-option-label input[type="radio"] {
+  margin: 0;
+  flex-shrink: 0;
+  transform: scale(1.1);
+  margin-top: 4px; /* Align with text */
+  accent-color: #3b82f6; /* Blue check */
+}
+.qm-option-label span {
+  line-height: 1.5;
+  font-size: 0.95em; /* Reduced font size */
+  color: #2c3e50;
+}
+.qm-fill-input {
+  width: 100%;
+  padding: 12px;
+  border: 2px solid #e0e6ed;
+  border-radius: 8px;
+  font-size: 1em;
+  box-sizing: border-box;
+  transition: border-color 0.2s ease;
+}
+.qm-fill-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+/* --- 3. Footer & Pagination --- */
+.qm-quiz-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 25px;
+  border-top: 1px solid #e0e6ed;
+  background: #fcfdff;
+}
+.qm-progress {
+  font-size: 0.9em;
+  font-weight: 500;
+  color: #718096;
+}
+#qm-next-btn,
+#qm-submit-btn {
+  padding: 12px 25px;
+  font-size: 1em;
+  font-weight: 600;
+  background-color: #3b82f6; /* Blue */
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+#qm-next-btn:hover,
+#qm-submit-btn:hover {
+  background-color: #2563eb;
+}
+#qm-submit-btn {
+  background-color: #16a34a; /* Green for submit */
+}
+#qm-submit-btn:hover {
+  background-color: #15803d;
+}
+#qm-submit-btn:disabled {
+  background-color: #a0a0a0;
+  cursor: not-allowed;
+}
+
+/* --- 4. Results Screen --- */
+.qm-results-card {
+  text-align: center;
+  padding: 40px;
+  background: #fff;
+}
+.qm-results-card h2 {
+  font-size: 1.8em;
+  font-weight: 700;
+  margin-top: 0;
+  margin-bottom: 20px;
+}
+.qm-results-card h2.qm-pass {
+  color: #3b82f6; /* Blue for Pass */
+}
+.qm-results-card h2.qm-fail {
+  color: #d9534f; /* Red for Fail */
+}
+.qm-score {
+  font-size: 1.2em;
+  margin: 20px 0;
+  color: #2c3e50;
+}
+.qm-results-card hr {
+  border: 0;
+  border-top: 1px solid #e0e6ed;
+  margin: 25px 0;
+}
+.qm-results-card p {
+  font-size: 1em;
+  color: #4a5568;
+  line-height: 1.6;
+}
+.qm-lesson-complete {
+  font-size: 1.1em !important;
+  font-weight: 500;
+  background: #edf2ff;
+  color: #2563eb !important;
+  padding: 15px;
+  border-radius: 8px;
+}
+.qm-button-retry {
+  display: inline-block;
+  padding: 12px 20px;
+  font-size: 1.1em;
+  font-weight: 500;
+  background-color: #3b82f6;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  text-decoration: none;
+  margin-top: 15px;
+  transition: all 0.2s ease;
+}
+.qm-button-retry:hover {
+  background-color: #2563eb;
+}
+

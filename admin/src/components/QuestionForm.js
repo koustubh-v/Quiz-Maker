@@ -1,129 +1,253 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 
-// Memoize the component so it only re-renders if its props change
-function QuestionForm({ question, index, onUpdate, onUpdateData, onDelete }) {
-  const { id, type, text, marks, data } = question;
+const QUESTION_TYPES = [
+  { value: 'single_choice', label: 'Single Choice' },
+  { value: 'multiple_choice', label: 'Multiple Choice' },
+  { value: 'true_false', label: 'True / False' },
+  { value: 'text', label: 'Short Answer' }
+];
 
-  const handleOptionChange = (optIndex, value) => {
-    const newOptions = [...data.options];
-    newOptions[optIndex] = { text: value };
-    onUpdateData(id, 'options', newOptions);
-    
-    // If this option was the correct answer, update the answer field too
-    if (data.answer === data.options[optIndex].text) {
-        onUpdateData(id, 'answer', value);
+const QuestionForm = ({ question, index, isNew, onAdd, onChange, onDelete, defaultSet }) => {
+  // Local state for the form
+  const [qData, setQData] = useState({
+    text: '',
+    type: 'single_choice',
+    marks: 1,
+    set: defaultSet || 1,
+    data: { options: [], answer: '' } // generic structure
+  });
+
+  const [expanded, setExpanded] = useState(isNew ? true : false);
+
+  useEffect(() => {
+    if (question) {
+      setQData(question);
+    } else {
+      // Defaults for new
+      setQData({
+        text: '',
+        type: 'single_choice',
+        marks: 1,
+        set: defaultSet || 1,
+        data: {
+          options: [
+            { text: 'Option 1', isCorrect: false },
+            { text: 'Option 2', isCorrect: false }
+          ], answer: ''
+        }
+      });
     }
+  }, [question, defaultSet]);
+
+  const handleChange = (field, value) => {
+    const newData = { ...qData, [field]: value };
+    setQData(newData);
+    if (!isNew && onChange) onChange(newData);
+  };
+
+  const handleOptionChange = (optIndex, field, value) => {
+    const newOptions = [...(qData.data.options || [])];
+    newOptions[optIndex] = { ...newOptions[optIndex], [field]: value };
+
+    // If single choice or boolean, ensure only one is correct (optional UI helper)
+    if (field === 'isCorrect' && value === true && (qData.type === 'single_choice' || qData.type === 'true_false')) {
+      newOptions.forEach((o, i) => {
+        if (i !== optIndex) o.isCorrect = false;
+      });
+    }
+
+    const newData = { ...qData, data: { ...qData.data, options: newOptions } };
+    setQData(newData);
+    if (!isNew && onChange) onChange(newData);
   };
 
   const addOption = () => {
-    onUpdateData(id, 'options', [...data.options, { text: '' }]);
-  };
-  
-  const removeOption = (optIndex) => {
-    if (data.options.length <= 2) {
-        alert("A multiple choice question must have at least 2 options.");
-        return;
-    }
-    const removedOption = data.options[optIndex];
-    // If removing the correct answer, clear the answer
-    if (data.answer === removedOption.text) {
-        onUpdateData(id, 'answer', '');
-    }
-    onUpdateData(id, 'options', data.options.filter((_, i) => i !== optIndex));
-  };
-  
-  const setCorrectAnswer = (value) => {
-    onUpdateData(id, 'answer', value);
+    const newOptions = [...(qData.data.options || []), { text: '', isCorrect: false }];
+    const newData = { ...qData, data: { ...qData.data, options: newOptions } };
+    setQData(newData);
+    if (!isNew && onChange) onChange(newData);
   };
 
-  const renderQuestionBody = () => {
-    switch (type) {
-      case 'mcq':
-        return (
-          <>
-            <label>Options (select the correct one):</label>
-            {data.options.map((opt, i) => (
-              <div key={i} className="option-row">
-                <input
-                  type="radio"
-                  name={`correct_answer_${id}`}
-                  checked={data.answer === opt.text}
-                  onChange={() => setCorrectAnswer(opt.text)}
-                  title="Mark as correct"
-                />
-                <input
-                  type="text"
-                  value={opt.text}
-                  onChange={(e) => handleOptionChange(i, e.target.value)}
-                  placeholder={`Option ${i + 1}`}
-                />
-                <button onClick={() => removeOption(i)} className="remove-option" title="Remove option">&times;</button>
-              </div>
-            ))}
-            <button onClick={addOption} className="add-option">+ Add Option</button>
-          </>
-        );
-      case 'tf':
-        return (
-          <div className="tf-options">
-            <label>
-              <input type="radio" name={`correct_answer_${id}`} checked={data.answer === 'True'} onChange={() => setCorrectAnswer('True')} /> True
-            </label>
-            <label>
-              <input type="radio" name={`correct_answer_${id}`} checked={data.answer === 'False'} onChange={() => setCorrectAnswer('False')} /> False
-            </label>
-          </div>
-        );
-      case 'fill':
-        return (
-           <>
-            <label>Correct Answer:</label>
-            <input
-              type="text"
-              value={data.answer}
-              onChange={(e) => setCorrectAnswer(e.target.value)}
-              placeholder="Enter the exact correct answer"
-            />
-            <small style={{display: 'block', marginTop: '5px'}}>Use a pipe `|` to allow multiple correct answers (e.g., `answer1|answer2`)</small>
-           </>
-        );
-      case 'match':
-        return (
-          <p><em>Matching question editor not yet implemented.</em></p>
-        );
-      default:
-        return null;
-    }
+  const removeOption = (idx) => {
+    const newOptions = [...(qData.data.options || [])].filter((_, i) => i !== idx);
+    const newData = { ...qData, data: { ...qData.data, options: newOptions } };
+    setQData(newData);
+    if (!isNew && onChange) onChange(newData);
   };
 
-  return (
-    <div className="question-form">
-      <header>
-        <strong>{index + 1}. {type.toUpperCase()}</strong>
-        <div className="question-toolbar">
-          <label>Marks:</label>
+  const handleAddClick = () => {
+    if (!qData.text) return alert('Question text is required');
+    onAdd(qData);
+    // Reset form
+    setQData({
+      text: '',
+      type: 'single_choice',
+      marks: 1,
+      set: defaultSet || 1,
+      data: {
+        options: [
+          { text: 'Option 1', isCorrect: false },
+          { text: 'Option 2', isCorrect: false }
+        ], answer: ''
+      }
+    });
+  };
+
+  // --- Render Helpers ---
+
+  const renderOptionsEditor = () => {
+    if (qData.type === 'text') {
+      return (
+        <div className="qm-form-group">
+          <label className="qm-label">Correct Answer (Keyword)</label>
           <input
-            type="number"
-            className="marks-input"
-            value={marks}
-            onChange={(e) => onUpdate(id, 'marks', parseInt(e.target.value, 10))}
-            min="1"
+            className="qm-input"
+            value={qData.data.answer || ''}
+            onChange={(e) => {
+              const newData = { ...qData, data: { ...qData.data, answer: e.target.value } };
+              setQData(newData);
+              if (!isNew && onChange) onChange(newData);
+            }}
           />
-          <button onClick={() => onDelete(id)} className="qm-button-danger">&times; Delete</button>
         </div>
-      </header>
-      <div className="question-content">
-        <label>Question Text:</label>
-        <textarea
-          value={text}
-          onChange={(e) => onUpdate(id, 'text', e.target.value)}
-          placeholder="Type your question here..."
-        />
-        {renderQuestionBody()}
+      );
+    }
+
+    // Choice based
+    return (
+      <div className="qm-options-list">
+        <label className="qm-label">Options</label>
+        {(qData.data.options || []).map((opt, i) => (
+          <div className="qm-option-row" key={i}>
+            <input
+              type="checkbox" // Or radio if single choice, but checkbox is easier to manage generically
+              checked={opt.isCorrect}
+              onChange={(e) => handleOptionChange(i, 'isCorrect', e.target.checked)}
+              title="Mark as Correct"
+              style={{ width: '20px', height: '20px' }}
+            />
+            <input
+              className="qm-input"
+              value={opt.text}
+              onChange={(e) => handleOptionChange(i, 'text', e.target.value)}
+              placeholder={`Option ${i + 1}`}
+            />
+            <button className="qm-btn qm-btn-danger qm-btn-icon" onClick={() => removeOption(i)}>
+              &times;
+            </button>
+          </div>
+        ))}
+        <button className="qm-btn qm-btn-secondary qm-btn-sm" onClick={addOption} style={{ width: 'max-content' }}>
+          + Add Option
+        </button>
       </div>
+    );
+  };
+
+
+  if (isNew) {
+    return (
+      <div className="qm-question-item" style={{ border: '2px dashed var(--qm-border)', background: '#f8fafc' }}>
+        <div className="qm-question-body">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+            <div className="qm-form-group">
+              <label className="qm-label">Question Text</label>
+              <textarea
+                className="qm-textarea"
+                value={qData.text}
+                onChange={(e) => handleChange('text', e.target.value)}
+                rows={2}
+              />
+            </div>
+            <div className="qm-form-group">
+              <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <div style={{ flex: 1 }}>
+                  <label className="qm-label">Type</label>
+                  <select
+                    className="qm-select"
+                    value={qData.type}
+                    onChange={(e) => handleChange('type', e.target.value)}
+                  >
+                    {QUESTION_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  </select>
+                </div>
+                <div style={{ width: '80px' }}>
+                  <label className="qm-label">Set #</label>
+                  <input
+                    className="qm-input"
+                    type="number"
+                    value={qData.set}
+                    onChange={(e) => handleChange('set', parseInt(e.target.value))}
+                  />
+                </div>
+                <div style={{ width: '80px' }}>
+                  <label className="qm-label">Marks</label>
+                  <input
+                    className="qm-input"
+                    type="number"
+                    value={qData.marks}
+                    onChange={(e) => handleChange('marks', parseInt(e.target.value))}
+                  />
+                </div>
+              </div>
+              {renderOptionsEditor()}
+            </div>
+          </div>
+          <button className="qm-btn qm-btn-primary" onClick={handleAddClick}>Add Question</button>
+        </div>
+      </div>
+    );
+  }
+
+  // Existing Item
+  return (
+    <div className="qm-question-item">
+      <div className="qm-question-header" onClick={() => setExpanded(!expanded)}>
+        <div>
+          <strong>Q{index + 1}:</strong> {qData.text.substring(0, 50)}...
+          <span className="qm-badge qm-badge-neutral" style={{ marginLeft: '10px' }}>Set {qData.set}</span>
+          <span className="qm-badge qm-badge-neutral" style={{ marginLeft: '5px' }}>{qData.type}</span>
+        </div>
+        <div>
+          <button className="qm-btn qm-btn-danger qm-btn-sm" onClick={(e) => { e.stopPropagation(); onDelete(); }}>Delete</button>
+          <span style={{ marginLeft: '10px', fontSize: '1.2rem' }}>{expanded ? '−' : '+'}</span>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="qm-question-body">
+          <div style={{ display: 'grid', gridTemplateColumns: '3fr 1fr', gap: '1rem' }}>
+            <div className="qm-form-group">
+              <label className="qm-label">Question Text</label>
+              <textarea
+                className="qm-textarea"
+                value={qData.text}
+                onChange={(e) => handleChange('text', e.target.value)}
+                rows={2}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <div>
+                <label className="qm-label">Set #</label>
+                <input className="qm-input" type="number" value={qData.set} onChange={(e) => handleChange('set', parseInt(e.target.value))} />
+              </div>
+              <div>
+                <label className="qm-label">Marks</label>
+                <input className="qm-input" type="number" value={qData.marks} onChange={(e) => handleChange('marks', parseInt(e.target.value))} />
+              </div>
+              <div>
+                <label className="qm-label">Type</label>
+                <select className="qm-select" value={qData.type} onChange={(e) => handleChange('type', e.target.value)}>
+                  {QUESTION_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+          {renderOptionsEditor()}
+        </div>
+      )}
     </div>
   );
-}
+};
 
-// Use React.memo for performance
-export default React.memo(QuestionForm);
+export default QuestionForm;

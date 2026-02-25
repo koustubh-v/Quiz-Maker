@@ -1,96 +1,139 @@
 import React, { useState, useEffect } from 'react';
+import api from '../api';
 
-function Results({ quizId, onBack, api }) {
+const Results = ({ onBack }) => {
+  const [quizzes, setQuizzes] = useState([]);
+  const [selectedQuizId, setSelectedQuizId] = useState('');
   const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleDeleteAttempt = async (attemptId) => {
-    if (window.confirm('Are you sure you want to delete this attempt? This will allow the user to retake the quiz.')) {
+  // Fetch quizzes for filter
+  useEffect(() => {
+    const loadQuizzes = async () => {
       try {
-        await api.delete(`results/${attemptId}`);
-        // Refresh results by removing the deleted one from state
-        setResults(results.filter(result => result.attempt_id !== attemptId));
-      } catch (err) {
-        setError('Failed to delete attempt. ' + (err.response?.data?.message || err.message));
-        console.error(err);
+        const data = await api.get('quizzes');
+        setQuizzes(data);
+        if (data.length > 0) {
+          setSelectedQuizId(data[0].quiz_id);
+        }
+      } catch (e) {
+        console.error(e);
       }
+    };
+    loadQuizzes();
+  }, []);
+
+  // Fetch results when quiz changes
+  useEffect(() => {
+    if (selectedQuizId) {
+      fetchResults(selectedQuizId);
+    } else {
+      setResults([]);
+    }
+  }, [selectedQuizId]);
+
+  const fetchResults = async (id) => {
+    setLoading(true);
+    try {
+      const data = await api.get(`quizzes/${id}/results`);
+      setResults(data);
+    } catch (error) {
+      console.error(error);
+      alert('Failed to load results');
+    } finally {
+      setLoading(false);
     }
   };
 
-  useEffect(() => {
-    // --- THIS FUNCTION IS NOW MOVED INSIDE ---
-    const fetchResults = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const response = await api.get(`quizzes/${quizId}/results`);
-        setResults(response.data);
-      } catch (err) {
-        setError('Failed to fetch results. ' + (err.response?.data?.message || err.message));
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    // -----------------------------------------
-    
-    if (quizId) {
-        fetchResults();
+  const handleDeleteAttempt = async (attemptId) => {
+    if (!window.confirm('Delete this attempt? The student will lose this history.')) return;
+    try {
+      await api.delete(`results/${attemptId}`);
+      setResults(results.filter(r => r.attempt_id !== attemptId));
+    } catch (error) {
+      console.error(error);
+      alert('Failed to delete attempt');
     }
-  }, [quizId, api]); // We add `api` as a dependency
-
-  if (loading) return <div className="loading">Loading results...</div>;
-  if (error) return <div className="error">{error}</div>;
+  };
 
   return (
-    <div className="qm-card">
-      <div className="qm-card-header">
-        <h2>Quiz Results</h2>
+    <div className="qm-container">
+      <div className="qm-header">
+        <h2>Student Results</h2>
+        <button className="qm-btn qm-btn-secondary" onClick={onBack}>
+          &larr; Back to Dashboard
+        </button>
       </div>
-      {error && <div className="error">{error}</div>}
-      {results.length === 0 ? (
-        <p style={{ padding: '20px', textAlign: 'center' }}>No attempts have been recorded for this quiz yet.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Student</th>
-              <th>Score</th>
-              <th>Percentage</th>
-              <th>Status</th>
-              <th>Attempt #</th>
-              <th>Date</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {results.map(result => (
-              <tr key={result.attempt_id}>
-                <td>{result.student_name || 'Unknown User'}</td>
-                <td>{result.score} / {result.total_marks}</td>
-                <td>{((result.score / result.total_marks) * 100).toFixed(0)}%</td>
-                <td>{result.is_pass ? <span style={{color: 'green'}}>Pass</span> : <span style={{color: 'red'}}>Fail</span>}</td>
-                <td>{result.attempt_number}</td>
-                <td>{new Date(result.attempt_time).toLocaleString()}</td>
-                <td>
-                  <button
-                    onClick={() => handleDeleteAttempt(result.attempt_id)}
-                    className="qm-button-danger"
-                    style={{ padding: '5px 10px', fontSize: '0.9em' }}
-                    title="Delete this attempt"
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
+
+      <div className="qm-card" style={{ marginBottom: '2rem' }}>
+        <div className="qm-form-group">
+          <label className="qm-label">Select Quiz</label>
+          <select
+            className="qm-select"
+            value={selectedQuizId}
+            onChange={(e) => setSelectedQuizId(e.target.value)}
+          >
+            <option value="">-- Select a Quiz --</option>
+            {quizzes.map(q => (
+              <option key={q.quiz_id} value={q.quiz_id}>{q.quiz_name}</option>
             ))}
-          </tbody>
-        </table>
+          </select>
+        </div>
+      </div>
+
+      {selectedQuizId && (
+        <div className="qm-card qm-table-wrapper">
+          {loading ? (
+            <div className="qm-loader">Loading Results...</div>
+          ) : results.length === 0 ? (
+            <div className="qm-empty-state">No attempts found for this quiz.</div>
+          ) : (
+            <table className="qm-table">
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Email</th>
+                  <th>Date</th>
+                  <th>Score</th>
+                  <th>Percentage</th>
+                  <th>Status</th>
+                  <th>Set #</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map(r => (
+                  <tr key={r.attempt_id}>
+                    <td>{r.student_name}</td>
+                    <td>{r.user_email}</td>
+                    <td>{r.formatted_date}</td>
+                    <td>{r.score} / {r.total_marks}</td>
+                    <td>{r.percentage}%</td>
+                    <td>
+                      {r.is_pass ? (
+                        <span className="qm-badge qm-badge-success">Passed</span>
+                      ) : (
+                        <span className="qm-badge qm-badge-fail">Failed</span>
+                      )}
+                    </td>
+                    <td>{r.set_number_taken}</td>
+                    <td>
+                      <button
+                        className="qm-btn qm-btn-danger qm-btn-sm"
+                        onClick={() => handleDeleteAttempt(r.attempt_id)}
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                )).reverse()} {/* Show latest first if not already sorted, API filters desc though */}
+              </tbody>
+            </table>
+          )}
+        </div>
       )}
     </div>
   );
-}
+};
 
 export default Results;
-

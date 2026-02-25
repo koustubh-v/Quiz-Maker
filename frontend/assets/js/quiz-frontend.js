@@ -1,318 +1,288 @@
 jQuery(document).ready(function ($) {
-  const $container = $('#qm-quiz-container');
-  if ($container.length === 0) return;
+  const container = $('#qm-quiz-container');
+  if (!container.length) return;
 
-  // --- Quiz State ---
+  // Data from attributes
+  const quizId = container.data('quiz-id');
+  const courseId = container.data('course-id');
+  const lessonId = container.data('lesson-id'); // Make sure PHP passes this
+  const setId = container.data('set-id');
+  const attemptNum = container.data('attempt-num');
+  const durationMinutes = parseInt(container.data('timer')) || 0;
+
+  // Parse Questions
   let questions = [];
-  let userAnswers = {};
+  try {
+    questions = JSON.parse($('#qm-quiz-data').html());
+  } catch (e) {
+    console.error('Failed to parse questions', e);
+    return;
+  }
+
+  // State
   let currentQuestionIndex = 0;
-  let quizTimer;
-  let timeRemaining;
+  let userAnswers = {}; // { question_id: answer_value }
+  let timerInterval;
+  let timeRemaining = durationMinutes * 60; // seconds
+  let timeTaken = 0;
 
-  // --- Quiz Settings ---
-  const quizId = $container.data('quiz-id');
-  const courseId = $container.data('course-id');
-  const lessonId = $container.data('lesson-id'); // NEW
-  const setId = $container.data('set-id');
-  const attemptNum = $container.data('attempt-num');
-  const timerMinutes = parseInt($container.data('timer'), 10);
-  const quizName = $container.data('quiz-name');
-  const totalQuestions = parseInt($container.data('total-questions'), 10);
-  const passingPercent = parseInt($container.data('passing-percent'), 10);
-  const maxAttempts = parseInt($container.data('max-attempts'), 10);
-  const attemptCount = parseInt($container.data('attempt-count'), 10);
+  // Elements
+  const startScreen = $('#qm-start-screen');
+  const quizMain = $('#qm-quiz-main');
+  const resultsScreen = $('#qm-results-screen');
+  const questionWrapper = $('#qm-question-wrapper');
+  const nextBtn = $('#qm-next-btn');
+  const submitBtn = $('#qm-submit-btn');
+  const progressIndicator = $('#qm-progress-indicator');
+  const timerDisplay = $('#qm-timer-display span');
 
-  // --- DOM Elements ---
-  const $startScreen = $('#qm-start-screen');
-  const $quizMain = $('#qm-quiz-main');
-  const $resultsScreen = $('#qm-results-screen');
-  const $questionWrapper = $('#qm-question-wrapper');
-  const $nextBtn = $('#qm-next-btn');
-  const $submitBtn = $('#qm-submit-btn');
-  const $timerDisplay = $('#qm-timer-display span');
-  const $progressIndicator = $('#qm-progress-indicator');
+  // Init
+  init();
 
-  // 1. Initialize: Build the Start Screen
   function init() {
-    try {
-      questions = JSON.parse($('#qm-quiz-data').html());
-    } catch (e) {
-      $startScreen.html('<div class="qm-error">Error loading quiz questions.</div>');
-      return;
-    }
+    startScreen.html(`
+            <div class="qm-start-title">${container.data('quiz-name')}</div>
+            <p>Questions: ${questions.length} | Passing: ${container.data('passing-percent')}%</p>
+            <p>Time Limit: ${durationMinutes > 0 ? durationMinutes + ' mins' : 'None'}</p>
+            <button class="qm-btn" id="qm-start-btn">Start Quiz</button>
+        `);
 
-    let guidelines = `
-      <li>You have <strong>${maxAttempts}</strong> attempt(s) total. This is attempt <strong>#${attemptNum}</strong>.</li>
-      <li>You must score <strong>${passingPercent}%</strong> or higher to pass.</li>
-      <li>There are <strong>${totalQuestions}</strong> questions in this attempt.</li>
-    `;
-
-    if (timerMinutes > 0) {
-      guidelines += `<li>You have <strong>${timerMinutes} ${timerMinutes > 1 ? 'minutes' : 'minute'}</strong> to complete the quiz.</li>`;
-    }
-    guidelines += `<li>Once you click "Next", you cannot go back.</li>`;
-    guidelines += `<li>Your answers will be submitted automatically if the timer runs out.</li>`;
-
-    $startScreen.html(`
-      <h2 class="qm-quiz-name">${quizName}</h2>
-      <p>Please review the guidelines before you begin:</p>
-      <ul class="qm-guidelines">${guidelines}</ul>
-      <button id="qm-start-button" class="qm-start-button">Start Quiz</button>
-    `);
+    $('#qm-start-btn').on('click', startQuiz);
+    nextBtn.on('click', nextQuestion);
+    submitBtn.on('click', submitQuiz);
   }
 
-  // 2. Start Quiz Action
-  $('body').on('click', '#qm-start-button', function () {
-    $startScreen.hide();
-    $quizMain.show();
-    showQuestion(currentQuestionIndex);
-    
-    if (timerMinutes > 0) {
-      timeRemaining = timerMinutes * 60;
+  function startQuiz() {
+    startScreen.hide();
+    quizMain.fadeIn();
+    loadQuestion(0);
+    if (durationMinutes > 0) {
       startTimer();
-    }
-  });
-
-  // 3. Show a specific question
-  function showQuestion(index) {
-    const q = questions[index];
-    if (!q) return;
-
-    // Save previous answer (if any)
-    saveAnswer();
-    
-    let questionHtml = `<div class="qm-question-card active" data-question-id="${q.question_id}" data-type="${q.question_type}">`;
-    questionHtml += `<div class="qm-question-header">Question ${index + 1} of ${totalQuestions}</div>`;
-    questionHtml += `<div class="qm-question-text">${q.question_text}</div>`;
-    questionHtml += `<div class="qm-question-body">${renderAnswerFields(q)}</div>`;
-    questionHtml += `</div>`;
-
-    $questionWrapper.html(questionHtml);
-    $progressIndicator.text(`Question ${index + 1} of ${totalQuestions}`);
-
-    // Restore saved answer
-    if (userAnswers[q.question_id]) {
-      const qType = q.question_type;
-      const savedAnswer = userAnswers[q.question_id];
-      if (qType === 'mcq' || qType === 'tf') {
-        $(`input[name="question_${q.question_id}"][value="${CSS.escape(savedAnswer)}"]`).prop('checked', true);
-      } else if (qType === 'fill') {
-        $(`input[name="question_${q.question_id}"]`).val(savedAnswer);
-      }
-    }
-
-    // Update buttons
-    if (index === totalQuestions - 1) {
-      $nextBtn.hide();
-      $submitBtn.show();
     } else {
-      $nextBtn.show();
-      $submitBtn.hide();
+      $('#qm-timer-display').hide();
     }
   }
 
-  // 4. Render Answer Fields for a question
-  function renderAnswerFields(question) {
-    const qData = question.question_data;
-    let fieldHtml = '';
-    const qId = question.question_id;
-
-    switch (question.question_type) {
-      case 'mcq':
-        const shuffledOptions = qData.options.sort(() => Math.random() - 0.5);
-        shuffledOptions.forEach((opt) => {
-          fieldHtml += `<label class="qm-option-label">
-            <input type="radio" name="question_${qId}" value="${escapeHtml(opt.text)}">
-            <span>${opt.text}</span>
-          </label>`;
-        });
-        break;
-      
-      case 'tf':
-        fieldHtml += `<label class="qm-option-label">
-            <input type="radio" name="question_${qId}" value="True">
-            <span>True</span>
-          </label>`;
-        fieldHtml += `<label class="qm-option-label">
-            <input type="radio" name="question_${qId}" value="False">
-            <span>False</span>
-          </label>`;
-        break;
-
-      case 'fill':
-        fieldHtml += `<input type="text" class="qm-fill-input" name="question_${qId}" placeholder="Type your answer...">`;
-        break;
-
-      default:
-        fieldHtml = '<p><em>Question type not supported.</em></p>';
-    }
-    return fieldHtml;
-  }
-
-  // 5. "Next" Button Click
-  $nextBtn.on('click', function () {
-    if (!validateAnswer()) return;
-    currentQuestionIndex++;
-    if (currentQuestionIndex < totalQuestions) {
-      showQuestion(currentQuestionIndex);
-    }
-  });
-
-  // 6. "Submit" Button Click
-  $submitBtn.on('click', function () {
-    if (!validateAnswer()) return;
-    if (confirm('Are you sure you want to submit your quiz?')) {
-      submitQuiz();
-    }
-  });
-
-  // 7. Timer Logic
   function startTimer() {
-    $timerDisplay.parent().addClass('visible');
-    quizTimer = setInterval(function () {
+    timerDisplay.text(formatTime(timeRemaining));
+    timerInterval = setInterval(() => {
       timeRemaining--;
-      const minutes = Math.floor(timeRemaining / 60);
-      const seconds = timeRemaining % 60;
-      $timerDisplay.text(`${minutes}:${seconds < 10 ? '0' : ''}${seconds}`);
-
-      if (timeRemaining <= 60) {
-        $timerDisplay.parent().addClass('low-time');
-      }
-
+      timeTaken++;
+      timerDisplay.text(formatTime(timeRemaining));
       if (timeRemaining <= 0) {
-        clearInterval(quizTimer);
-        alert('Time is up! Your quiz will be submitted automatically.');
-        submitQuiz();
+        clearInterval(timerInterval);
+        submitQuiz(); // Auto submit
       }
     }, 1000);
   }
 
-  // 8. Save the current answer
-  function saveAnswer() {
-    const $card = $('.qm-question-card.active');
-    if ($card.length === 0) return;
-    
-    const qId = $card.data('question-id');
-    const qType = $card.data('type');
-    let answer = null;
-    
-    switch (qType) {
-      case 'mcq':
-      case 'tf':
-        answer = $(`input[name="question_${qId}"]:checked`).val();
-        break;
-      case 'fill':
-        answer = $(`input[name="question_${qId}"]`).val();
-        break;
-    }
-    if (answer) {
-        userAnswers[qId] = answer;
-    }
+  function formatTime(seconds) {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
   }
 
-  // 9. Validate if an answer is selected
-  function validateAnswer() {
-    const $card = $('.qm-question-card.active');
-    const qType = $card.data('type');
-    let answerGiven = false;
+  function loadQuestion(index) {
+    currentQuestionIndex = index;
+    const q = questions[index];
+    const qData = q.question_data || {}; // Ensure object
 
-    if (qType === 'mcq' || qType === 'tf') {
-      answerGiven = $card.find('input[type="radio"]:checked').length > 0;
-    } else if (qType === 'fill') {
-      answerGiven = $card.find('input[type="text"]').val().trim() !== '';
+    let html = `<div class="qm-question-text">${index + 1}. ${q.question_text}</div>`;
+    html += `<div class="qm-options-container">`;
+
+    // Safe Options Access
+    const options = qData.options || [];
+
+    // Debugging
+    if (!options || options.length === 0) {
+      console.warn('No options found for question:', q.question_id);
+      // Fallback: If it's a multiple choice/TF but no options, maybe show a warning or text input?
+      // Or maybe legacy data had 'options' as an array of strings?
+      // Check if we have an array of strings
+      if (Array.isArray(qData) && typeof qData[0] === 'string') {
+        // Legacy handling? - Unlikely based on my code reading but good for safety
+      }
     }
-    
-    if (!answerGiven) {
-      alert('Please select an answer before proceeding.');
-      return false;
+
+    // Render Inputs based on type
+    if (q.question_type === 'single_choice' || q.question_type === 'true_false') {
+      if (options.length > 0) {
+        options.forEach((opt, i) => {
+          // Robustly get text
+          const text = (typeof opt === 'string') ? opt : (opt.text || '');
+          const isSelected = userAnswers[q.question_id] === text;
+          html += `
+                        <div class="qm-option ${isSelected ? 'selected' : ''}" data-val="${text}">
+                            <input type="radio" class="qm-radio" name="q_${q.question_id}" value="${text}" ${isSelected ? 'checked' : ''}>
+                            <span>${text}</span>
+                        </div>
+                     `;
+        });
+      } else {
+        html += `<p style="color:red; font-size:0.8rem;">Error: No options defined for this question.</p>`;
+      }
+    } else if (q.question_type === 'multiple_choice') {
+      if (options.length > 0) {
+        options.forEach((opt, i) => {
+          const text = (typeof opt === 'string') ? opt : (opt.text || '');
+          const currentAns = userAnswers[q.question_id] || [];
+          const isSelected = currentAns.includes(text);
+          html += `
+                        <div class="qm-option ${isSelected ? 'selected' : ''}" data-val="${text}" data-multi="true">
+                            <input type="checkbox" class="qm-checkbox" value="${text}" ${isSelected ? 'checked' : ''}>
+                            <span>${text}</span>
+                        </div>
+                     `;
+        });
+      } else {
+        html += `<p style="color:red; font-size:0.8rem;">Error: No options defined for this question.</p>`;
+      }
+    } else if (q.question_type === 'text') {
+      const val = userAnswers[q.question_id] || '';
+      html += `<input type="text" class="qm-text-input" placeholder="Type your answer..." value="${val}">`;
     }
-    return true;
+
+    html += `</div>`;
+    questionWrapper.html(html);
+
+    // Update progress
+    const total = questions.length;
+    const current = index + 1;
+    const percent = Math.round((current / total) * 100);
+
+    $('#qm-progress-text').text(`Question ${current} of ${total}`);
+    $('#qm-progress-percent').text(`${percent}%`);
+    $('#qm-progress-bar').css('width', `${percent}%`);
+
+    // Handle Next/Submit Buttons
+    if (index === questions.length - 1) {
+      nextBtn.hide();
+      submitBtn.show();
+    } else {
+      nextBtn.show();
+      submitBtn.hide();
+    }
+
+    bindOptionsEvents(q);
   }
 
-  // 10. Submit Quiz (AJAX)
-  function submitQuiz() {
-    // Final save before submit
-    saveAnswer();
-    
-    clearInterval(quizTimer);
-    $submitBtn.prop('disabled', true).text('Submitting...');
-    $nextBtn.prop('disabled', true);
-    
-    $.ajax({
-      type: 'POST',
-      url: quizMakerFrontend.ajax_url,
-      data: {
-        action: 'submit_quiz_attempt',
-        nonce: quizMakerFrontend.nonce,
-        quiz_id: quizId,
-        course_id: courseId,
-        lesson_id: lessonId, // NEW
-        set_id: setId,
-        attempt_num: attemptNum,
-        answers: userAnswers,
-        time_taken: (timerMinutes * 60) - timeRemaining,
-      },
-      success: function (response) {
-        if (response.success) {
-          showResults(response.data);
-        } else {
-          alert('An error occurred: ' + (response.data?.message || 'Unknown error'));
-        }
-      },
-      error: function () {
-        alert('A server error occurred. Please try again.');
-      },
+  function bindOptionsEvents(q) {
+    // Single Choice / True False
+    $('.qm-option').not('[data-multi]').on('click', function () {
+      const val = $(this).data('val');
+      userAnswers[q.question_id] = val;
+
+      // Visual Update
+      $('.qm-option').removeClass('selected');
+      $('.qm-option input').prop('checked', false);
+      $(this).addClass('selected');
+      $(this).find('input').prop('checked', true);
+    });
+
+    // Multiple Choice
+    $('.qm-option[data-multi]').on('click', function (e) {
+      // Prevent double triggering if clicked on input itself
+      if (e.target.tagName === 'INPUT') return;
+
+      const checkbox = $(this).find('input');
+      const isChecked = !checkbox.prop('checked');
+      checkbox.prop('checked', isChecked);
+
+      if (isChecked) $(this).addClass('selected');
+      else $(this).removeClass('selected');
+
+      updateMultiAnswer(q.question_id);
+    });
+
+    $('.qm-checkbox').on('change', function () {
+      const parent = $(this).closest('.qm-option');
+      if ($(this).prop('checked')) parent.addClass('selected');
+      else parent.removeClass('selected');
+      updateMultiAnswer(q.question_id);
+    });
+
+    // Text Input
+    $('.qm-text-input').on('input', function () {
+      userAnswers[q.question_id] = $(this).val();
     });
   }
 
-  // 11. Show Results Screen
-  function showResults(data) {
-    let resultHtml = `<div class="qm-results-card">`;
-    let attemptsLeft = maxAttempts - attemptNum;
+  function updateMultiAnswer(qid) {
+    const selected = [];
+    $(`.qm-option[data-multi] input:checked`).each(function () {
+      selected.push($(this).val());
+    });
+    userAnswers[qid] = selected;
+  }
 
-    if (data.status === 'pass') {
-      resultHtml += `<h2 class="qm-pass">Congratulations, You Passed!</h2>`;
-      // Check if lesson was marked complete
-      if (data.lesson_completed) {
-        resultHtml += `<p class="qm-lesson-complete"><strong>Lesson Completed!</strong> The sidebar has been updated.</p>`;
+  function nextQuestion() {
+    if (currentQuestionIndex < questions.length - 1) {
+      loadQuestion(currentQuestionIndex + 1);
+    }
+  }
+
+  function submitQuiz() {
+    clearInterval(timerInterval);
+    submitBtn.text('Submitting...').prop('disabled', true);
+
+    // Collect shown question IDs
+    const shownQuestionIds = questions.map(q => q.question_id);
+
+    // Prepare Data
+    const data = {
+      action: 'submit_quiz_attempt',
+      nonce: quizMakerFrontend.nonce,
+      quiz_id: quizId,
+      course_id: courseId,
+      lesson_id: lessonId,
+      set_id: setId,
+      attempt_num: attemptNum,
+      time_taken: timeTaken,
+      answers: userAnswers,
+      shown_questions: shownQuestionIds
+    };
+
+    $.post(quizMakerFrontend.ajax_url, data, function (response) {
+      if (response.success) {
+        showResults(response.data);
+      } else {
+        alert('Error: ' + response.data.message);
+        submitBtn.text('Submit Quiz').prop('disabled', false);
       }
-    } else {
-      resultHtml += `<h2 class="qm-fail">You Did Not Pass</h2>`;
-    }
-    
-    resultHtml += `
-      <p class="qm-score">Your Score: <strong>${data.score} / ${data.total_marks}</strong> (${data.percentage}%)</p>
-      <p>Passing Score: ${passingPercent}% or higher</p>
-      <hr>
-    `;
-    
+    }).fail(function () {
+      alert('Server Error. Please checks your connection.');
+      submitBtn.text('Submit Quiz').prop('disabled', false);
+    });
+  }
+
+  function showResults(data) {
+    quizMain.hide();
+    resultsScreen.fadeIn();
+
+    const statusClass = data.status === 'pass' ? 'qm-pass-text' : 'qm-fail-text';
+    const circleClass = data.status === 'pass' ? 'pass' : 'fail';
+    const statusText = data.status === 'pass' ? 'Passed!' : 'Failed';
+
+    let html = `
+            <div class="qm-results-card">
+                <div class="qm-score-circle ${circleClass}">
+                    ${data.percentage}%
+                </div>
+                <div class="${statusClass}">${statusText}</div>
+                <p>You scored <strong>${data.score}</strong> out of <strong>${data.total_marks}</strong>.</p>
+                <div style="margin-top: 2rem;">
+        `;
+
     if (data.can_retry) {
-      resultHtml += `<p>You have ${attemptsLeft} attempt(s) remaining.</p>`;
-      resultHtml += `<a href="" class="qm-button-retry">Retry Quiz</a>`;
-    } else if (data.status === 'pass') {
-      resultHtml += `<p>You have successfully completed this quiz.</p>`;
-    } else {
-      resultHtml += `<p>You have no attempts remaining.</p>`;
+      html += `<button class="qm-btn" onclick="location.reload()">Retry Quiz</button>`;
     }
-    
-    resultHtml += `</div>`;
 
-    $quizMain.hide();
-    $resultsScreen.html(resultHtml).show();
+    if (data.lesson_completed) {
+      html += `<p style="margin-top: 1rem; color: #10b981;">Lesson Marked Completed!</p>`;
+    }
+
+    html += `</div></div>`;
+
+    resultsScreen.html(html);
   }
-
-  // Helper
-  function escapeHtml(text) {
-    if (text === undefined || text === null) return '';
-    return text
-         .replace(/&/g, "&amp;")
-         .replace(/</g, "&lt;")
-         .replace(/>/g, "&gt;")
-         .replace(/"/g, "&quot;")
-         .replace(/'/g, "&#039;");
-  }
-
-  // --- Start the App ---
-  init();
 });
-

@@ -57,6 +57,8 @@ class Quiz_Maker_Frontend {
 
         // *** THIS IS THE NEW LOGIC TO PICK A SET ***
         
+        // *** LOGIC TO PICK A SET ***
+        
         // 1. Get all sets the user has already taken for this quiz
         $taken_sets = array();
         if ( ! empty( $attempts ) ) {
@@ -66,31 +68,45 @@ class Quiz_Maker_Frontend {
         }
         $taken_sets = array_unique( $taken_sets );
 
-        // 2. Create a list of all possible sets
-        $all_sets = range( 1, $quiz->num_sets );
+        // 2. Create a list of all defined sets (1 to num_sets)
+        $num_defined_sets = (int) $quiz->num_sets;
+        if ($num_defined_sets < 1) $num_defined_sets = 1;
+
+        $all_sets = range( 1, $num_defined_sets );
 
         // 3. Find the sets that are still available
         $available_sets = array_diff( $all_sets, $taken_sets );
 
-        $set_to_take = 0;
+        $set_to_take = 1; // Default
         if ( ! empty( $available_sets ) ) {
             // 4. If there are fresh, untaken sets, shuffle and pick one
             $available_sets = array_values($available_sets); // Re-index array
             shuffle( $available_sets );
             $set_to_take = (int) $available_sets[0];
         } else {
-            // 5. If user has taken all sets (e.g., 3 attempts, 3 sets),
-            //    just pick a random one from all sets.
-            $set_to_take = rand( 1, $quiz->num_sets );
+            // 5. If user has taken all sets, we can cycle or random. 
+            // Better UX: Cycle based on attempt count using modulo to be predictable?
+            // Or just random. Random is standard.
+            $set_to_take = rand( 1, $num_defined_sets );
         }
-        // *** END OF NEW LOGIC ***
         
+        // Fetch Questions for this Set
+        // Respect "Questions per set" limit if set
+        $limit_clause = "";
+        $questions_per_set = (int) $quiz->num_questions; // "Questions per set" column
+        if ($questions_per_set > 0) {
+             $limit_clause = "LIMIT " . $questions_per_set;
+        }
+
         $questions = $wpdb->get_results( $wpdb->prepare(
             "SELECT question_id, question_text, question_type, question_data, marks 
              FROM {$wpdb->prefix}quizmaker_questions 
-             WHERE quiz_id = %d AND set_number = %d",
+             WHERE quiz_id = %d AND set_number = %d 
+             ORDER BY RAND() 
+             $limit_clause",
             $quiz_id, $set_to_take
         ));
+
 
         if ( empty( $questions ) ) {
             return '<p><b>Quiz Error:</b> No questions were found for this quiz (ID: ' . esc_attr($quiz_id) . '). Please add questions in the admin panel.</p>';
@@ -151,9 +167,19 @@ class Quiz_Maker_Frontend {
                     </div>
                     
                     <div class="qm-quiz-footer">
-                        <div id="qm-progress-indicator" class="qm-progress">Question 1 of <?php echo esc_attr( count( $questions ) ); ?></div>
-                        <button id="qm-next-btn">Next</button>
-                        <button id="qm-submit-btn" style="display: none;">Submit Quiz</button>
+                        <div class="qm-progress-wrapper" style="flex:1; margin-right: 1.5rem;">
+                             <div style="display:flex; justify-content:space-between; margin-bottom:0.4rem;">
+                                <span id="qm-progress-text" class="qm-progress">Question 1 of <?php echo esc_attr( count( $questions ) ); ?></span>
+                                <span id="qm-progress-percent" class="qm-progress">0%</span>
+                             </div>
+                             <div class="qm-progress-track">
+                                <div id="qm-progress-bar" class="qm-progress-bar" style="width: 0%"></div>
+                             </div>
+                        </div>
+                        <div style="flex-shrink:0;">
+                            <button id="qm-next-btn" class="qm-btn qm-btn-sm">Next</button>
+                            <button id="qm-submit-btn" class="qm-btn qm-btn-sm" style="display: none;">Submit Quiz</button>
+                        </div>
                     </div>
                 </div>
 

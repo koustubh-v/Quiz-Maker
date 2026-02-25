@@ -1,270 +1,345 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
+import api from '../api';
 import QuestionForm from './QuestionForm';
 
-function QuizEditor({ quizId, onSave, api }) {
-  const [step, setStep] = useState(1);
+const QuizEditor = ({ quizId, onBack, onSaveSuccess }) => {
+  const [activeTab, setActiveTab] = useState('settings');
+  const [activeSetTab, setActiveSetTab] = useState(1); // For Questions Tab
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [newQuestionType, setNewQuestionType] = useState('mcq');
 
-  const [quizName, setQuizName] = useState('');
-  const [questionsPerSet, setQuestionsPerSet] = useState(5);
-  const [numSets, setNumSets] = useState(3);
-  const [passingPercentage, setPassingPercentage] = useState(75);
-  const [maxAttempts, setMaxAttempts] = useState(3);
-  const [quizTimerMinutes, setQuizTimerMinutes] = useState(0);
+  // Quiz Settings State
+  const [settings, setSettings] = useState({
+    name: '',
+    questionsPerSet: 10,
+    numSets: 1,
+    passingPercentage: 75,
+    maxAttempts: 3,
+    quizTimerMinutes: 0
+  });
 
-  const [questions, setQuestions] = useState([]);
-  const [currentSetTab, setCurrentSetTab] = useState(1);
+  // Questions State
+  const [questions, setQuestions] = useState([]); // All questions
+  const [isQuestionsDirty, setIsQuestionsDirty] = useState(false);
 
-  const isEditing = !!quizId;
-
-  // If editing, fetch existing quiz data
+  // Load data if editing
   useEffect(() => {
-    if (isEditing) {
+    const loadQuizData = async () => {
       setLoading(true);
-      Promise.all([
-        api.get(`quizzes/${quizId}`),
-        api.get(`quizzes/${quizId}/questions`)
-      ]).then(([quizRes, questionsRes]) => {
-        const q = quizRes.data;
-        setQuizName(q.quiz_name);
-        setQuestionsPerSet(q.questions_per_set);
-        setNumSets(q.num_sets);
-        setPassingPercentage(q.passing_percentage);
-        setMaxAttempts(q.max_attempts);
-        setQuizTimerMinutes(q.quiz_timer_minutes || 0);
-        
-        // ** FIX IS HERE **
-        // The REST API already decodes the JSON. We just need to use it.
-        // We also ensure 'data' is an object, not null.
-        const loadedQuestions = questionsRes.data.map(q => ({
-          ...q,
-          // 'data' is already an object from the REST API
-          data: q.data || {} 
-        }));
-        setQuestions(loadedQuestions);
+      try {
+        const quiz = await api.get(`quizzes/${quizId}`);
+        setSettings({
+          name: quiz.quiz_name,
+          questionsPerSet: parseInt(quiz.questions_per_set) || 10,
+          numSets: parseInt(quiz.num_sets) || 1,
+          passingPercentage: quiz.passing_percentage,
+          maxAttempts: quiz.max_attempts,
+          quizTimerMinutes: quiz.quiz_timer_minutes || 0
+        });
 
-        setStep(2);
+        const qs = await api.get(`quizzes/${quizId}/questions`);
+        setQuestions(qs.map(q => ({
+          id: q.id,
+          set: parseInt(q.set_number) || 1,
+          text: q.question_text,
+          type: q.question_type,
+          marks: q.marks,
+          data: q.data
+        })));
+      } catch (error) {
+        console.error(error);
+        alert('Failed to load quiz data');
+      } finally {
         setLoading(false);
-      }).catch(err => {
-        setError('Failed to load quiz data.');
-        console.error(err);
-        setLoading(false);
-      });
-    }
-  }, [quizId, isEditing, api]);
-
-  const handleNextStep = () => {
-    if (quizName.trim() === '') {
-        alert('Please enter a quiz name.');
-        return;
-    }
-    setStep(2);
-  };
-
-  const handleSaveQuiz = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const quizData = {
-        name: quizName,
-        questionsPerSet: parseInt(questionsPerSet, 10),
-        numSets: parseInt(numSets, 10),
-        passingPercentage: parseInt(passingPercentage, 10),
-        maxAttempts: parseInt(maxAttempts, 10),
-        quizTimerMinutes: parseInt(quizTimerMinutes, 10) || 0,
-      };
-
-      let currentQuizId = quizId;
-
-      if (isEditing) {
-        // Update existing quiz
-        await api.put(`quizzes/${currentQuizId}`, quizData);
-      } else {
-        // Create new quiz
-        const response = await api.post('quizzes', quizData);
-        currentQuizId = response.data.quiz_id;
-        if (!currentQuizId) {
-            throw new Error('Failed to create quiz, no ID returned.');
-        }
       }
-
-      // Save All Questions
-      await api.post(`quizzes/${currentQuizId}/questions`, { questions });
-      
-      setLoading(false);
-      alert('Quiz saved successfully!');
-      onSave(); // Go back to dashboard
-
-    } catch (err) {
-      setLoading(false);
-      const errorMsg = err.response?.data?.message || err.message;
-      setError(`Failed to save quiz: ${errorMsg}`);
-      console.error(err);
-    }
-  };
-
-  // --- Question Management ---
-  const addQuestion = () => {
-    const type = newQuestionType;
-    const newQuestion = {
-      id: `temp-${Date.now()}`,
-      set: currentSetTab,
-      type: type,
-      text: '',
-      marks: 1,
-      data: {
-        options: [{ text: '' }, { text: '' }],
-        answer: type === 'tf' ? 'True' : '',
-      },
     };
-    
-    if (type === 'fill') {
-        newQuestion.data.options = []; // Not needed for fill
-    }
 
-    setQuestions([...questions, newQuestion]);
+    if (quizId) {
+      loadQuizData();
+    }
+  }, [quizId]);
+
+  const handleSettingsChange = (e) => {
+    const { name, value } = e.target;
+    setSettings(prev => ({ ...prev, [name]: value }));
   };
 
-  const updateQuestion = useCallback((id, field, value) => {
-    setQuestions(qs => qs.map(q =>
-      q.id === id ? { ...q, [field]: value } : q
-    ));
-  }, []);
-  
-  const updateQuestionData = useCallback((id, dataField, value) => {
-     setQuestions(qs => qs.map(q =>
-      q.id === id ? { ...q, data: { ...q.data, [dataField]: value } } : q
-    ));
-  }, []);
+  const handleSaveSettings = async () => {
+    if (!settings.name) return alert('Quiz Name is required');
 
-  const deleteQuestion = useCallback((id) => {
-    if (window.confirm('Are you sure you want to delete this question?')) {
-      setQuestions(qs => qs.filter(q => q.id !== id));
+    // Validate Sets
+    if (settings.numSets < 1) return alert('Number of sets must be at least 1');
+
+    setLoading(true);
+    try {
+      if (quizId) {
+        await api.put(`quizzes/${quizId}`, settings);
+        alert('Settings updated successfully.');
+      } else {
+        await api.post('quizzes', settings);
+        onSaveSuccess('Quiz Created. You can now add questions.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error saving settings.');
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  };
 
-  // --- Render ---
-  if (loading && isEditing) return <div className="loading">Loading Quiz Editor...</div>;
-  
-  const setTabs = Array.from({ length: numSets }, (_, i) => i + 1);
-  const questionsForCurrentSet = questions.filter(q => q.set === currentSetTab);
+  const handleSaveQuestions = async () => {
+    if (!quizId) return alert('Please save settings first.');
+
+    setLoading(true);
+    try {
+      await api.post(`quizzes/${quizId}/questions`, { questions });
+      setIsQuestionsDirty(false);
+      alert('Questions saved successfully!');
+    } catch (err) {
+      console.error(err);
+      alert('Error saving questions.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Question Management
+  const addQuestion = (qData) => {
+    const newQ = { ...qData, set: activeSetTab };
+    setQuestions([...questions, newQ]);
+    setIsQuestionsDirty(true);
+  };
+
+  const updateQuestion = (realIndex, qData) => {
+    const newQs = [...questions];
+    newQs[realIndex] = qData;
+    setQuestions(newQs);
+    setIsQuestionsDirty(true);
+  };
+
+  const deleteQuestion = (realIndex) => {
+    if (!window.confirm('Delete this question?')) return;
+    const newQs = questions.filter((_, i) => i !== realIndex);
+    setQuestions(newQs);
+    setIsQuestionsDirty(true);
+  };
+
+  // Filter questions for current set tab
+  const getQuestionsForSet = (setNum) => {
+    return questions
+      .map((q, index) => ({ ...q, originalIndex: index })) // Keep track of original index
+      .filter(q => q.set === setNum);
+  };
+
+  const currentSetQuestions = getQuestionsForSet(activeSetTab);
+
+  // Ensure we don't have a tab selected higher than numSets.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (activeSetTab > settings.numSets) {
+      setActiveSetTab(1);
+    }
+  }, [settings.numSets]); // intentionally omit activeSetTab to prevent infinite loop
+
+  if (loading && !settings.name && quizId) return <div className="qm-loader">Loading Quiz Data...</div>;
 
   return (
-    <div className="quiz-editor">
-      {error && <div className="error">{error}</div>}
-      
-      {step === 1 && (
-        <div className="qm-card wizard-step">
-          <h2>{isEditing ? 'Update Quiz Settings' : 'Step 1: Quiz Details'}</h2>
-          
-          <label>Quiz Name</label>
-          <input
-            type="text"
-            value={quizName}
-            onChange={(e) => setQuizName(e.target.value)}
-            placeholder="e.g., Final Biology Exam"
-          />
-          
-          <label>Questions per Set</label>
-          <input
-            type="number"
-            value={questionsPerSet}
-            onChange={(e) => setQuestionsPerSet(e.target.value)}
-            min="1"
-          />
-          
-          <label>Number of Sets (for randomization)</label>
-          <input
-            type="number"
-            value={numSets}
-            onChange={(e) => setNumSets(e.target.value)}
-            min="1"
-          />
-          
-          <label>Passing Percentage (%)</label>
-          <input
-            type="number"
-            value={passingPercentage}
-            onChange={(e) => setPassingPercentage(e.target.value)}
-            min="1" max="100"
-          />
-          
-          <label>Max Attempts</label>
-          <input
-            type="number"
-            value={maxAttempts}
-            onChange={(e) => setMaxAttempts(e.target.value)}
-            min="1"
-          />
+    <div className="qm-container">
+      <div className="qm-header">
+        <h2>{quizId ? 'Edit Quiz' : 'Create New Quiz'}</h2>
+        <button className="qm-btn qm-btn-secondary" onClick={onBack}>
+          &larr; Back
+        </button>
+      </div>
 
-          <label>Quiz Timer (in minutes)</label>
-          <input
-            type="number"
-            value={quizTimerMinutes}
-            onChange={(e) => setQuizTimerMinutes(e.target.value)}
-            min="0"
-          />
-          <small>Set to 0 to disable the timer.</small>
-          
-          <button onClick={handleNextStep} className="qm-button-primary">
-            {isEditing ? 'Next: Edit Questions &rarr;' : 'Next: Add Questions &rarr;'}
-          </button>
-        </div>
-      )}
+      <div className="qm-card-columns" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: '1.5rem', alignItems: 'start' }}>
 
-      {step === 2 && (
-        <div className="question-editor">
-          <h2>{isEditing ? `Editing: ${quizName}` : 'Step 2: Add Questions'}</h2>
-          <div className="qm-card">
-            <nav className="set-tabs">
-              {setTabs.map(setNum => (
-                <button
-                  key={setNum}
-                  className={`tab ${currentSetTab === setNum ? 'active' : ''}`}
-                  onClick={() => setCurrentSetTab(setNum)}
-                >
-                  Set {setNum}
-                </button>
-              ))}
-            </nav>
-            
-            <div className="question-list">
-              {questionsForCurrentSet.length === 0 && (
-                <p style={{textAlign: 'center', padding: '20px'}}>No questions in this set yet.</p>
-              )}
-              {questionsForCurrentSet.map((q, index) => (
-                <QuestionForm
-                  key={q.id}
-                  question={q}
-                  index={index}
-                  onUpdate={updateQuestion}
-                  onUpdateData={updateQuestionData}
-                  onDelete={deleteQuestion}
-                />
-              ))}
+        {/* LEFT COLUMN: EDITOR */}
+        <div className="qm-card">
+          <div className="qm-tabs">
+            <div
+              className={`qm-tab ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => setActiveTab('settings')}
+            >
+              Settings
             </div>
-            
-            <footer className="add-question-footer">
-              <span>Add New:</span>
-              <select value={newQuestionType} onChange={e => setNewQuestionType(e.target.value)}>
-                <option value="mcq">Multiple Choice</option>
-                <option value="tf">True/False</option>
-                <option value="fill">Fill in the Blanks</option>
-              </select>
-              <button onClick={addQuestion} className="qm-button-primary">+ Add Question</button>
-            </footer>
+            {quizId && (
+              <div
+                className={`qm-tab ${activeTab === 'questions' ? 'active' : ''}`}
+                onClick={() => setActiveTab('questions')}
+              >
+                Questions ({questions.length})
+              </div>
+            )}
           </div>
-          
-          <button onClick={handleSaveQuiz} className="qm-button-primary save-quiz" disabled={loading}>
-            {loading ? 'Saving...' : (isEditing ? 'Save All Changes' : 'Save All and Finish')}
-          </button>
+
+          {activeTab === 'settings' && (
+            <div className="qm-settings-form">
+              <div className="qm-form-group">
+                <label className="qm-label">Quiz Name</label>
+                <input
+                  className="qm-input"
+                  name="name"
+                  value={settings.name}
+                  onChange={handleSettingsChange}
+                  placeholder="Enter quiz title..."
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div className="qm-form-group">
+                  <label className="qm-label">Number of Sets</label>
+                  <input
+                    className="qm-input"
+                    type="number"
+                    min="1"
+                    name="numSets"
+                    value={settings.numSets}
+                    onChange={handleSettingsChange}
+                  />
+                </div>
+                <div className="qm-form-group">
+                  <label className="qm-label">Questions Per Set</label>
+                  <input
+                    className="qm-input"
+                    type="number"
+                    min="1"
+                    name="questionsPerSet"
+                    value={settings.questionsPerSet}
+                    onChange={handleSettingsChange}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+                <div className="qm-form-group">
+                  <label className="qm-label">Passing %</label>
+                  <input
+                    className="qm-input"
+                    type="number"
+                    min="0" max="100"
+                    name="passingPercentage"
+                    value={settings.passingPercentage}
+                    onChange={handleSettingsChange}
+                  />
+                </div>
+                <div className="qm-form-group">
+                  <label className="qm-label">Max Attempts</label>
+                  <input
+                    className="qm-input"
+                    type="number"
+                    min="0"
+                    name="maxAttempts"
+                    value={settings.maxAttempts}
+                    onChange={handleSettingsChange}
+                  />
+                </div>
+                <div className="qm-form-group">
+                  <label className="qm-label">Timer (Minutes)</label>
+                  <input
+                    className="qm-input"
+                    type="number"
+                    min="0"
+                    name="quizTimerMinutes"
+                    value={settings.quizTimerMinutes}
+                    onChange={handleSettingsChange}
+                  />
+                </div>
+              </div>
+
+              <div style={{ marginTop: '1rem', textAlign: 'right' }}>
+                <button className="qm-btn qm-btn-primary" onClick={handleSaveSettings} disabled={loading}>
+                  {loading ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'questions' && quizId && (
+            <div className="qm-questions-manager">
+              {/* SUB TABS FOR SETS */}
+              <div className="qm-set-tabs" style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem', overflowX: 'auto' }}>
+                {Array.from({ length: settings.numSets }, (_, i) => i + 1).map(setNum => (
+                  <button
+                    key={setNum}
+                    className={`qm-btn ${activeSetTab === setNum ? 'qm-btn-primary' : 'qm-btn-secondary'}`}
+                    style={{ padding: '0.25rem 0.75rem', fontSize: '0.85rem' }}
+                    onClick={() => setActiveSetTab(setNum)}
+                  >
+                    Set {setNum} ({getQuestionsForSet(setNum).length})
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                <h3 style={{ margin: 0 }}>Questions in Set {activeSetTab}</h3>
+                <button
+                  className="qm-btn qm-btn-primary qm-btn-sm"
+                  onClick={handleSaveQuestions}
+                  disabled={!isQuestionsDirty || loading}
+                >
+                  {loading ? 'Saving...' : (isQuestionsDirty ? 'Save All Questions' : 'Questions Saved')}
+                </button>
+              </div>
+
+              {/* List of existing questions for this set */}
+              <div style={{ maxHeight: '500px', overflowY: 'auto', marginBottom: '2rem' }}>
+                {currentSetQuestions.length === 0 && <p className="qm-text-muted">No questions in this set yet.</p>}
+
+                {currentSetQuestions.map((q) => (
+                  <QuestionForm
+                    key={q.originalIndex}
+                    index={q.originalIndex}
+                    question={q}
+                    onChange={(newQ) => updateQuestion(q.originalIndex, newQ)}
+                    onDelete={() => deleteQuestion(q.originalIndex)}
+                    defaultSet={activeSetTab} // Force set
+                  />
+                ))}
+              </div>
+
+              {/* Add New Question Block */}
+              <div style={{ borderTop: '2px dashed #e2e8f0', paddingTop: '1rem' }}>
+                <h4>Add New Question to Set {activeSetTab}</h4>
+                <QuestionForm
+                  isNew={true}
+                  onAdd={(newQ) => addQuestion(newQ)}
+                  defaultSet={activeSetTab} // This ensures new question gets current set
+                />
+              </div>
+            </div>
+          )}
         </div>
-      )}
+
+        {/* RIGHT COLUMN: HELP / INSTRUCTIONS */}
+        <div className="qm-card" style={{ background: '#f8fafc' }}>
+          <h4 style={{ marginTop: 0, marginBottom: '1rem' }}>Instructions</h4>
+          <div style={{ fontSize: '0.9rem', color: '#475569', lineHeight: '1.6' }}>
+            <p><strong>Sets Logic:</strong> Use sets to create different variations of the quiz.</p>
+            <p>
+              <span style={{ color: '#ef4444', fontWeight: 'bold' }}>Important:</span>
+              Please ensure you add the <strong>SAME number of questions</strong> in each Set.
+            </p>
+            <p>Example:</p>
+            <ul style={{ paddingLeft: '1.2rem', marginBottom: '1rem' }}>
+              <li>Set 1: 5 Questions</li>
+              <li>Set 2: 5 Questions</li>
+              <li>Settings > Questions Per Set: 5</li>
+            </ul>
+            <p>
+              If a user fails Attempt 1 (Set 1), they will get Set 2 on their next attempt.
+            </p>
+            <hr style={{ borderColor: '#e2e8f0', margin: '1rem 0' }} />
+            <p><strong>Shortcode:</strong></p>
+            <code style={{ background: '#fff', padding: '4px', border: '1px solid #e2e8f0', borderRadius: '4px', display: 'block', marginBottom: '0.5rem' }}>
+              [quiz_maker id="{quizId || 'ID'}"]
+            </code>
+            <p>Place this code in any Post, Page, or Tutor LMS Lesson.</p>
+          </div>
+        </div>
+
+      </div>
     </div>
   );
-}
+};
 
 export default QuizEditor;
-

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Quiz Maker
  * Description:       Advanced quizzes for Tutor LMS.
- * Version:           1.0.1
+ * Version:           2.0.1
  * Author:            Koustubh
  * Requires PHP:      8.0
  * Requires at least: 6.0
@@ -11,7 +11,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 
-define( 'QUIZ_MAKER_VERSION', '1.0.1' );
+define( 'QUIZ_MAKER_VERSION', '2.0.4' );
 define( 'QUIZ_MAKER_PATH', plugin_dir_path( __FILE__ ) );
 define( 'QUIZ_MAKER_URL', plugin_dir_url( __FILE__ ) );
 
